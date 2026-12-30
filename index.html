@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>极简记账</title>
+  <style>
+    :root {
+      --bg: #f4f5f7;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --primary: #111827;
+      --expense: #dc2626;
+      --income: #16a34a;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px 14px 48px;
+    }
+    .app { max-width: 560px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 4px 0 14px; }
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .label { font-size: 12px; color: var(--muted); }
+    .val { font-size: 18px; font-weight: 700; margin-top: 6px; }
+    .expense { color: var(--expense); }
+    .income { color: var(--income); }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .form-row.full { grid-template-columns: 1fr; }
+    input, select, button {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      padding: 12px;
+      font-size: 15px;
+      background: #fff;
+      color: var(--text);
+    }
+    button.primary {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.ghost {
+      background: #f9fafb;
+      font-size: 13px;
+      padding: 9px 10px;
+      cursor: pointer;
+    }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .seg button { padding: 10px; font-weight: 600; }
+    .seg button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .stats-item { margin-bottom: 10px; }
+    .stats-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .bar-bg { height: 8px; background: #eef0f3; border-radius: 999px; overflow: hidden; }
+    .bar { height: 100%; background: var(--expense); }
+    .item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 0;
+      border-bottom: 1px solid #f0f1f3;
+      gap: 10px;
+    }
+    .item:last-child { border-bottom: none; }
+    .item-title { font-size: 15px; font-weight: 600; }
+    .item-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .item-right { text-align: right; }
+    .actions { display: flex; gap: 8px; margin-top: 6px; justify-content: flex-end; }
+    .mini-btn { font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
+    .toolbar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>极简记账（本月）</h1>
+
+    <div class="summary">
+      <div class="card"><div class="label">支出</div><div class="val expense" id="sumExpense">¥0.00</div></div>
+      <div class="card"><div class="label">收入</div><div class="val income" id="sumIncome">¥0.00</div></div>
+      <div class="card"><div class="label">结余</div><div class="val" id="sumBalance">¥0.00</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;">
+      <div class="seg">
+        <button type="button" id="btnExpense" class="active" onclick="setType('expense')">支出</button>
+        <button type="button" id="btnIncome" onclick="setType('income')">收入</button>
+      </div>
+      <div class="form-row">
+        <input id="amount" type="number" step="0.01" min="0.01" placeholder="金额（元）" inputmode="decimal" />
+        <select id="category"></select>
+      </div>
+      <div class="form-row">
+        <input id="date" type="date" />
+        <input id="note" type="text" placeholder="备注（如：午饭）" />
+      </div>
+      <div class="form-row full" style="margin-bottom:0;">
+        <button type="button" class="primary" id="submitBtn" onclick="saveRecord()">记一笔</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;">
+      <div class="label" style="margin-bottom:10px;">本月支出分类占比</div>
+      <div id="statsBox"><div class="item-sub">暂无支出数据</div></div>
+    </div>
+
+    <div class="card">
+      <div class="label" style="margin-bottom:4px;">明细记录</div>
+      <div id="listBox"></div>
+      <div class="toolbar">
+        <button type="button" class="ghost" onclick="exportCSV()">导出 CSV</button>
+        <button type="button" class="ghost" onclick="clearAll()">清空数据</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'mini_ledger_records_v1';
+    const CATEGORIES = {
+      expense: ['餐饮', '交通', '购物', '居住', '娱乐', '其他'],
+      income: ['工资', '兼职', '转账', '理财', '其他']
+    };
+    let currentType = 'expense';
+    let editingId = null;
+
+    function loadRecords() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
+      catch { return []; }
+    }
+    function saveRecords(list) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+    function todayStr() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    }
+    function fmtCents(cents) {
+      const sign = cents < 0 ? '-' : '';
+      return `${sign}¥${(Math.abs(cents) / 100).toFixed(2)}`;
+    }
+    function setType(type) {
+      currentType = type;
+      document.getElementById('btnExpense').classList.toggle('active', type === 'expense');
+      document.getElementById('btnIncome').classList.toggle('active', type === 'income');
+      const sel = document.getElementById('category');
+      sel.innerHTML = CATEGORIES[type].map(c => `<option value="${c}">${c}</option>`).join('');
+    }
+    function saveRecord() {
+      const amountVal = parseFloat(document.getElementById('amount').value);
+      if (!amountVal || amountVal <= 0) return alert('请输入有效金额');
+      const cents = Math.round(amountVal * 100);
+      const category = document.getElementById('category').value;
+      const date = document.getElementById('date').value || todayStr();
+      const note = document.getElementById('note').value.trim();
+
+      let list = loadRecords();
+      if (editingId) {
+        list = list.map(r => r.id === editingId ? { ...r, type: currentType, cents, category, date, note } : r);
+        editingId = null;
+        document.getElementById('submitBtn').textContent = '记一笔';
+      } else {
+        list.push({ id: String(Date.now()), type: currentType, cents, category, date, note });
+      }
+      saveRecords(list);
+      document.getElementById('amount').value = '';
+      document.getElementById('note').value = '';
+      render();
+    }
+    function editRecord(id) {
+      const r = loadRecords().find(x => x.id === id);
+      if (!r) return;
+      editingId = id;
+      setType(r.type);
+      document.getElementById('amount').value = (r.cents / 100).toFixed(2);
+      document.getElementById('category').value = r.category;
+      document.getElementById('date').value = r.date;
+      document.getElementById('note').value = r.note || '';
+      document.getElementById('submitBtn').textContent = '保存修改';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function deleteRecord(id) {
+      if (!confirm('确定删除这条记录？')) return;
+      saveRecords(loadRecords().filter(r => r.id !== id));
+      render();
+    }
+    function clearAll() {
+      if (!confirm('确定清空全部记账数据？建议先导出 CSV。')) return;
+      localStorage.removeItem(STORAGE_KEY);
+      render();
+    }
+    function exportCSV() {
+      const list = loadRecords();
+      if (!list.length) return alert('暂无数据可导出');
+      const rows = [['日期', '类型', '分类', '金额(元)', '备注']];
+      list.forEach(r => rows.push([r.date, r.type === 'expense' ? '支出' : '收入', r.category, (r.cents / 100).toFixed(2), `"${(r.note||'').replace(/"/g,'""')}"`]));
+      const csv = '\uFEFF' + rows.map(row => row.join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `记账_${todayStr()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    function render() {
+      const list = loadRecords().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+      const month = todayStr().slice(0, 7);
+      const monthList = list.filter(r => r.date.startsWith(month));
+      const exp = monthList.filter(r => r.type === 'expense').reduce((s, r) => s + r.cents, 0);
+      const inc = monthList.filter(r => r.type === 'income').reduce((s, r) => s + r.cents, 0);
+
+      document.getElementById('sumExpense').textContent = fmtCents(exp);
+      document.getElementById('sumIncome').textContent = fmtCents(inc);
+      document.getElementById('sumBalance').textContent = fmtCents(inc - exp);
+
+      const catMap = {};
+      monthList.filter(r => r.type === 'expense').forEach(r => {
+        catMap[r.category] = (catMap[r.category] || 0) + r.cents;
+      });
+      const statsEntries = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
+      document.getElementById('statsBox').innerHTML = statsEntries.length
+        ? statsEntries.map(([cat, cents]) => {
+            const pct = exp ? Math.round((cents / exp) * 100) : 0;
+            return `<div class="stats-item">
+              <div class="stats-head"><span>${cat}</span><span>${fmtCents(cents)} (${pct}%)</span></div>
+              <div class="bar-bg"><div class="bar" style="width:${pct}%"></div></div>
+            </div>`;
+          }).join('')
+        : '<div class="item-sub">本月暂无支出数据</div>';
+
+      document.getElementById('listBox').innerHTML = list.length
+        ? list.map(r => `
+            <div class="item">
+              <div>
+                <div class="item-title">${r.category}${r.note ? ' · ' + r.note : ''}</div>
+                <div class="item-sub">${r.date}</div>
+              </div>
+              <div class="item-right">
+                <div class="val ${r.type}" style="font-size:16px;margin:0;">${r.type === 'expense' ? '-' : '+'}${fmtCents(r.cents)}</div>
+                <div class="actions">
+                  <button class="mini-btn" onclick="editRecord('${r.id}')">编辑</button>
+                  <button class="mini-btn" onclick="deleteRecord('${r.id}')">删除</button>
+                </div>
+              </div>
+            </div>
+          `).join('')
+        : '<div class="item-sub">还没有记录，先记一笔吧。</div>';
+    }
+    document.getElementById('date').value = todayStr();
+    setType('expense');
+    render();
+  </script>
+</body>
+</html>
